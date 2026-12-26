@@ -1,0 +1,63 @@
+name: Build Pane Code Center
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make test
+
+  windows-exe:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile
+        run: |
+          mkdir -p build dist
+          gcc -std=c99 -O2 -Wall -Wextra -c core/ext.c -o build/ext.o
+          g++ -std=c++17 -O2 -Wall -mwindows -static \
+            app/win32/main.cpp build/ext.o \
+            -o dist/PaneCodeCenter.exe \
+            -lcomctl32 -lcomdlg32
+
+      - name: Bundle extensions
+        run: cp -r extensions dist/extensions
+
+      - name: Set up Swift
+        continue-on-error: true
+        uses: compnerd/gha-setup-swift@main
+        with:
+          branch: swift-6.0-release
+          tag: 6.0-RELEASE
+
+      - name: Build Swift extension manager
+        continue-on-error: true
+        run: |
+          swift build -c release --package-path swift/PaneExtMgr -Xswiftc -static-stdlib
+          cp swift/PaneExtMgr/.build/release/PaneExtMgr.dll dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PaneCodeCenter-windows
+          path: dist/
+
+      - name: Zip for release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: cd dist && 7z a ../PaneCodeCenter-windows.zip .
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: PaneCodeCenter-windows.zip
